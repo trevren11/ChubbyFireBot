@@ -509,3 +509,116 @@ class TestNewPostsMonitor:
 
         assert results["processed"] == 1
         mock_claude_session.get_decision.assert_called_once()
+
+
+class TestAutonomousMonitorBehavior:
+    @pytest.mark.asyncio
+    async def test_auto_approve_skips_discord(
+        self, mock_reddit_client, mock_discord_bot, mock_claude_session, temp_data_dir
+    ):
+        item = RedditItem(
+            reddit_id="t3_quiet",
+            content_type="post",
+            title="FIRE milestone",
+            body="Hit my goal!",
+            author="user1",
+            author_karma=5000,
+            account_age_days=365,
+            url="https://reddit.com/test",
+            reports=[],
+            created_utc=1700000000,
+        )
+        mock_reddit_client.get_mod_queue.return_value = [item]
+        mock_claude_session.get_decision.return_value = ModerationDecision(
+            action="approve",
+            confidence=0.96,
+            reason="Valid FIRE post",
+        )
+        logger = DecisionLogger(temp_data_dir / "decisions.jsonl")
+        monitor = ModQueueMonitor(
+            reddit_client=mock_reddit_client,
+            discord_bot=mock_discord_bot,
+            claude_session=mock_claude_session,
+            decision_logger=logger,
+            dry_run=False,
+        )
+        await monitor.run()
+        mock_discord_bot.send_moderation_message.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_remove_at_80_percent_auto_acts_and_comments(
+        self, mock_reddit_client, mock_discord_bot, mock_claude_session, temp_data_dir
+    ):
+        item = RedditItem(
+            reddit_id="t3_midconf",
+            content_type="post",
+            title="BUY MY COURSE",
+            body="Click here",
+            author="spammer",
+            author_karma=10,
+            account_age_days=1,
+            url="https://reddit.com/test",
+            reports=[],
+            created_utc=1700000000,
+        )
+        mock_reddit_client.get_mod_queue.return_value = [item]
+        mock_claude_session.get_decision.return_value = ModerationDecision(
+            action="remove",
+            confidence=0.82,
+            reason="Clear spam",
+            removal_reason_id="r1",
+        )
+        logger = DecisionLogger(temp_data_dir / "decisions.jsonl")
+        monitor = ModQueueMonitor(
+            reddit_client=mock_reddit_client,
+            discord_bot=mock_discord_bot,
+            claude_session=mock_claude_session,
+            decision_logger=logger,
+            dry_run=False,
+        )
+        results = await monitor.run()
+        assert results["removed"] == 1
+        mock_reddit_client.remove.assert_called_once()
+        mock_reddit_client.leave_removal_comment.assert_called_once()
+        mock_discord_bot.send_moderation_message.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_passes_author_history_to_decider(
+        self, mock_reddit_client, mock_discord_bot, mock_claude_session, temp_data_dir
+    ):
+        item = RedditItem(
+            reddit_id="t3_hist",
+            content_type="post",
+            title="Again",
+            body="More planning",
+            author="repeat",
+            author_karma=1000,
+            account_age_days=200,
+            url="https://reddit.com/test",
+            reports=[],
+            created_utc=1700000000,
+        )
+        mock_reddit_client.get_mod_queue.return_value = [item]
+        logger = DecisionLogger(temp_data_dir / "decisions.jsonl")
+        logger.log(
+            Decision(
+                reddit_id="t3_oldhist",
+                content_type="post",
+                author="repeat",
+                action="remove",
+                reason="FatFIRE",
+                confidence=0.9,
+                decided_by="bot",
+            )
+        )
+        monitor = ModQueueMonitor(
+            reddit_client=mock_reddit_client,
+            discord_bot=mock_discord_bot,
+            claude_session=mock_claude_session,
+            decision_logger=logger,
+            dry_run=False,
+        )
+        await monitor.run()
+        kwargs = mock_claude_session.get_decision.call_args.kwargs
+        assert kwargs["author_decisions"]
+        assert kwargs["author_decisions"][0].author == "repeat"

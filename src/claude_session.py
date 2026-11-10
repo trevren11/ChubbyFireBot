@@ -55,6 +55,7 @@ class ModerationDecision:
     confidence: float
     reason: str
     removal_reason_id: Optional[str] = None
+    source: str = "llm"  # prefilter | cheap | escalate | error | llm
 
     @classmethod
     def from_dict(cls, data: dict) -> "ModerationDecision":
@@ -74,6 +75,7 @@ class ModerationDecision:
             confidence=confidence,
             reason=data.get("reason", "No reason provided"),
             removal_reason_id=data.get("removal_reason_id") or None,
+            source=data.get("source") or "llm",
         )
 
     @classmethod
@@ -152,22 +154,31 @@ class ModerationContext:
         return "\n".join(parts)
 
 
-def build_prompt(
-    item: RedditItem,
-    subreddit_rules: list[dict],
-    removal_reasons: list[RemovalReason],
-    recent_decisions: list[Decision],
-    prior_decision: Optional[Decision] = None,
-) -> str:
-    """Build the full prompt for Claude including instructions."""
-    context = ModerationContext(
-        item=item,
-        subreddit_rules=subreddit_rules,
-        removal_reasons=removal_reasons,
-        recent_decisions=recent_decisions,
-    )
+COMMENT_INSTRUCTIONS = """You are a moderator for r/chubbyfire reviewing a COMMENT (not a post).
 
-    instructions = """You are a moderator for r/chubbyfire, a specialized subreddit for people pursuing
+Do NOT apply net-worth / ChubbyFIRE-range gates to comments. Comments on an already-posted
+thread should stay unless they are:
+- spam or self-promotion (ads, courses, referral links, soliciting clients)
+- abuse / personal attacks
+- off-topic brigading or obvious trolling
+
+APPROVE ordinary discussion, even if the commenter is not in ChubbyFIRE range.
+REMOVE only spam/promo/abuse. FLAG only if it might be a borderline professional solicitation.
+
+You MUST end with a fenced JSON block:
+
+```json
+{
+  "action": "approve",
+  "confidence": 0.9,
+  "reason": "Brief explanation",
+  "removal_reason_id": null
+}
+```
+"""
+
+
+POST_INSTRUCTIONS = """You are a moderator for r/chubbyfire, a specialized subreddit for people pursuing
 "chubbyFIRE" — Financial Independence, Retire Early with $2.5M–$5M+ in investable assets.
 
 This is NOT a general FIRE sub. The bar for approval is high and specific.
@@ -217,18 +228,18 @@ Posts should come from people who:
 - Posts that appear AI-generated with no personal financial detail
 - Same user posting repeatedly on similar topics
 
-### FLAG for human review if:
-- Author has ~$1.5M–$2.5M (genuinely borderline ChubbyFIRE range)
-- Post is good quality but you're unsure about the author's NW or eligibility
-- Could go either way with a reasonable judgment call
-- Any uncertainty — don't auto-remove if you're not sure
+### FLAG for human review if (use sparingly):
+- Author has ~$1.5M–$2.5M AND the question is high-quality / advanced
+- A reasonable mod could go either way after reading the post
+- Do NOT flag just because NW is undisclosed — remove thin posts, approve detailed planning posts
 
 ## Key Signals
 
 - NW clearly below $1.5M → REMOVE (not ChubbyFIRE range)
-- NW $1.5M–$2.5M → FLAG (borderline)
+- NW $1.5M–$2.5M with a real planning question → APPROVE if advanced, else FLAG
 - NW $2.5M+ with real planning question → APPROVE
-- No NW disclosed, vague question → FLAG or REMOVE
+- No NW disclosed, vague question → REMOVE
+- No NW disclosed, detailed mid/advanced planning → APPROVE
 - "Can I ChubbyFIRE one day?" (far from it) → REMOVE
 - Advisor/tool self-promotion → REMOVE
 - External link post → REMOVE
@@ -261,7 +272,34 @@ Do not put any text after the closing ``` of the JSON block.
 
 """
 
+
+def build_prompt(
+    item: RedditItem,
+    subreddit_rules: list[dict],
+    removal_reasons: list[RemovalReason],
+    recent_decisions: list[Decision],
+    prior_decision: Optional[Decision] = None,
+    author_decisions: Optional[list[Decision]] = None,
+) -> str:
+    """Build the full prompt including post vs comment instructions."""
+    context = ModerationContext(
+        item=item,
+        subreddit_rules=subreddit_rules,
+        removal_reasons=removal_reasons,
+        recent_decisions=recent_decisions,
+    )
+
+    instructions = COMMENT_INSTRUCTIONS if item.content_type == "comment" else POST_INSTRUCTIONS
     prompt = instructions + context.to_prompt()
+
+    if author_decisions:
+        prompt += "\n## Author history (this username)\n"
+        for decision in author_decisions[:8]:
+            prompt += (
+                f"- {decision.action.upper()} ({decision.content_type}): "
+                f"{decision.reason[:120]}\n"
+            )
+        prompt += "\n"
 
     if prior_decision:
         prompt += f"""
@@ -352,6 +390,7 @@ class ClaudeSession:
         removal_reasons: list[RemovalReason],
         recent_decisions: list[Decision],
         prior_decision: Optional[Decision] = None,
+        author_decisions: Optional[list[Decision]] = None,
     ) -> ModerationDecision:
         """Get a moderation decision from Claude via Taskling API."""
         prompt = build_prompt(
@@ -360,6 +399,7 @@ class ClaudeSession:
             removal_reasons=removal_reasons,
             recent_decisions=recent_decisions,
             prior_decision=prior_decision,
+            author_decisions=author_decisions,
         )
 
         try:

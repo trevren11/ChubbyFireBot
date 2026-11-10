@@ -179,6 +179,18 @@ class RedditClient:
         else:
             item.mod.remove()
 
+    def leave_removal_comment(self, reddit_id: str, message: str) -> None:
+        """Reply on a removed post/comment so the author knows why."""
+        item = self._get_item(reddit_id)
+        reply = item.reply(message)
+        try:
+            reply.mod.distinguish(sticky=True)
+        except Exception:
+            try:
+                reply.mod.distinguish()
+            except Exception:
+                pass
+
     def _get_item(self, reddit_id: str):
         """Get a Reddit item (submission or comment) by full ID."""
         prefix, item_id = reddit_id.split("_", 1)

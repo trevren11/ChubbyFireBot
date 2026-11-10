@@ -129,6 +129,62 @@ class TestBuildPrompt:
         assert "spam" in prompt.lower()
         assert "3" in prompt  # Report count
 
+    def test_build_prompt_includes_author_history(self):
+        item = RedditItem(
+            reddit_id="t3_hist",
+            content_type="post",
+            title="Test",
+            body="Content",
+            author="repeat",
+            author_karma=100,
+            account_age_days=30,
+            url="https://reddit.com/test",
+            reports=[],
+            created_utc=1700000000,
+        )
+        history = [
+            Decision(
+                reddit_id="t3_old",
+                content_type="post",
+                author="repeat",
+                action="remove",
+                reason="FatFIRE lifestyle post",
+                confidence=0.9,
+                decided_by="bot",
+            )
+        ]
+        prompt = build_prompt(
+            item=item,
+            subreddit_rules=[],
+            removal_reasons=[],
+            recent_decisions=[],
+            author_decisions=history,
+        )
+        assert "Author history" in prompt or "repeat" in prompt
+        assert "FatFIRE" in prompt
+
+    def test_comment_prompt_focuses_on_spam_not_net_worth(self):
+        item = RedditItem(
+            reddit_id="t1_c",
+            content_type="comment",
+            title=None,
+            body="Nice work on the Roth ladder.",
+            author="user",
+            author_karma=100,
+            account_age_days=30,
+            url="https://reddit.com/test",
+            reports=[],
+            created_utc=1700000000,
+        )
+        prompt = build_prompt(
+            item=item,
+            subreddit_rules=[],
+            removal_reasons=[],
+            recent_decisions=[],
+        )
+        assert "comment" in prompt.lower()
+        assert "self-promo" in prompt.lower() or "spam" in prompt.lower()
+
 
 class TestExtractJsonBlock:
     """Tests for extracting the JSON decision block from Claude's free-text output."""

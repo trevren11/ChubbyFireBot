@@ -219,7 +219,4 @@ tail -20 data/decisions.jsonl | jq .
 ```
 
 ### Confidence Threshold
-Auto-actions only happen at 95%+ confidence. Adjust in `monitors/mod_queue.py` and `monitors/new_posts.py`:
-```python
-AUTO_ACTION_THRESHOLD = 0.95
-```
+Split gates live in `src/thresholds.py`: auto-approve at 90%+, auto-remove at 80%+, prefilter at 70%+. Discord is only used for remaining flags.

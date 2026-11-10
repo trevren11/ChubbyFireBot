@@ -279,6 +279,24 @@ class TestRedditClient:
         mock_comment.mod.remove.assert_called_once()
 
     @patch("src.reddit_client.praw.Reddit")
+    def test_leave_removal_comment_on_post(self, mock_reddit_class):
+        mock_reddit = MagicMock()
+        mock_reddit_class.return_value = mock_reddit
+        mock_submission = MagicMock()
+        mock_reddit.submission.return_value = mock_submission
+        client = RedditClient(
+            client_id="test_id",
+            client_secret="test_secret",
+            username="test_user",
+            password="test_pass",
+            user_agent="TestBot/1.0",
+            subreddit="chubbyfire",
+        )
+        client.leave_removal_comment("t3_abc123", "Please use the weekly thread.")
+        mock_submission.reply.assert_called_once_with("Please use the weekly thread.")
+        mock_submission.reply.return_value.mod.distinguish.assert_called()
+
+    @patch("src.reddit_client.praw.Reddit")
     def test_get_subreddit_rules(self, mock_reddit_class):
         """Test fetching subreddit rules."""
         mock_reddit = MagicMock()

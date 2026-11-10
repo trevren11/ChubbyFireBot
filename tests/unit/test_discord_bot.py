@@ -124,8 +124,8 @@ class TestModerationEmbed:
             reason="Needs review",
         )
 
-        # Content should be truncated
-        assert len(embed.description) <= 1024
+        # Discord embed description hard limit is 4096 chars
+        assert len(embed.description) <= 4096
 
 
 class TestMessageTracker:

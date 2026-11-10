@@ -12,8 +12,9 @@ from dotenv import load_dotenv
 
 from src.reddit_client import RedditClient
 from src.discord_bot import DiscordBot
-from src.claude_session import ClaudeSession
+from src.decision_engine import DecisionEngine
 from src.decision_logger import DecisionLogger
+from src.eval_harness import replay_logged_decisions
 from monitors.mod_queue import ModQueueMonitor
 from monitors.new_posts import NewPostsMonitor
 
@@ -58,6 +59,11 @@ def get_config() -> dict:
     }
 
 
+def make_decider():
+    """Always use the JSON decision engine (HTTP or cursor-agent). Never Taskling poll."""
+    return DecisionEngine()
+
+
 async def run_mod_queue(config: dict, dry_run: bool) -> dict:
     """Run the mod queue monitor."""
     print(f"[{datetime.now()}] Starting mod queue check...")
@@ -68,7 +74,7 @@ async def run_mod_queue(config: dict, dry_run: bool) -> dict:
         channel_id=config["discord"]["channel_id"],
         data_dir=config["data_dir"],
     )
-    claude = ClaudeSession()
+    claude = make_decider()
     logger = DecisionLogger(config["data_dir"] / "decisions.jsonl")
 
     # Set up action handlers for Discord
@@ -107,7 +113,7 @@ async def run_new_posts(config: dict, dry_run: bool) -> dict:
         channel_id=config["discord"]["channel_id"],
         data_dir=config["data_dir"],
     )
-    claude = ClaudeSession()
+    claude = make_decider()
     logger = DecisionLogger(config["data_dir"] / "decisions.jsonl")
 
     # Set up action handlers for Discord
@@ -174,6 +180,16 @@ def generate_weekly_summary(config: dict) -> None:
     print(f"  Actions: {counts}")
 
 
+def run_eval(config: dict) -> None:
+    """Replay the latest action per item against an identity baseline."""
+    logger = DecisionLogger(config["data_dir"] / "decisions.jsonl")
+    stats = replay_logged_decisions(
+        logger,
+        lambda rid: logger.get_by_id(rid).action if logger.get_by_id(rid) else "flag",
+    )
+    print(f"Eval identity replay: {stats}")
+
+
 async def run_bot_gateway(config: dict) -> None:
     """Run the Discord gateway bot for handling button interactions."""
     import discord
@@ -235,7 +251,7 @@ def main():
     parser = argparse.ArgumentParser(description="ChubbyFireBot - Reddit moderation bot")
     parser.add_argument(
         "command",
-        choices=["mod-queue", "new-posts", "weekly-summary", "all", "bot"],
+        choices=["mod-queue", "new-posts", "weekly-summary", "all", "bot", "eval"],
         help="Command to run",
     )
     parser.add_argument(
@@ -269,6 +285,8 @@ def main():
     elif args.command == "all":
         asyncio.run(run_mod_queue(config, dry_run))
         asyncio.run(run_new_posts(config, dry_run))
+    elif args.command == "eval":
+        run_eval(config)
     elif args.command == "bot":
         asyncio.run(run_bot_gateway(config))
 

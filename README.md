@@ -98,15 +98,16 @@ Add `--dry-run` to any command to test without taking actions.
 
 ```bash
 # Add to crontab (crontab -e)
+# Use scripts/run-monitor.sh so consecutive failures ping Discord.
 
 # Mod queue every 30 minutes
-*/30 * * * * cd ~/code/ChubbyFireBot && ./venv/bin/python -m src.main mod-queue >> logs/cron.log 2>&1
+*/30 * * * * /Users/trenshaw/code/chubbyfirebot/scripts/run-monitor.sh mod-queue
 
 # New posts every 30 minutes (offset by 15 min)
-15,45 * * * * cd ~/code/ChubbyFireBot && ./venv/bin/python -m src.main new-posts >> logs/cron.log 2>&1
+15,45 * * * * /Users/trenshaw/code/chubbyfirebot/scripts/run-monitor.sh new-posts
 
 # Weekly summary Sunday midnight
-0 0 * * 0 cd ~/code/ChubbyFireBot && ./venv/bin/python -m src.main weekly-summary >> logs/cron.log 2>&1
+0 0 * * 0 /Users/trenshaw/code/chubbyfirebot/scripts/run-monitor.sh weekly-summary
 ```
 
 ## Discord Bot Setup
@@ -191,7 +192,11 @@ DISCORD_CHANNEL_ID=...
 # Optional
 SUBREDDIT=chubbyfire  # default
 DRY_RUN=false         # default
-LOG_LEVEL=INFO        # default
+# Optional — xAI (or any OpenAI-compatible) JSON API for decisions
+# DECISION_API_URL=https://api.x.ai/v1/chat/completions
+# DECISION_API_KEY=...
+# DECISION_MODEL=grok-4-fast
+# ESCALATE_MODEL=grok-4
 ```
 
 ## Troubleshooting
